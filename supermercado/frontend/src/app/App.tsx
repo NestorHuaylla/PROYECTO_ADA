@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import type { AppState, Priority, SupplierStatus } from '../shared/types/domain';
 import type { ProcurementSection } from '../shared/engine/searchAlgorithm';
 import { apiService, type ApiActionResponse } from '../shared/api/apiService';
+import { backendBridge } from '../shared/api/backendBridge';
 import { LiquidChromeBackdrop } from '../shared/components/LiquidChromeBackdrop';
 import { CrystalSpiralHero } from '../features/control-tower/CrystalSpiralHero';
 import { ProcurementWebApp } from './WorkspaceShell';
@@ -36,26 +37,63 @@ function getInitialSection(): ProcurementSection {
 }
 
 export default function App() {
-  const [state, setState] = useState<AppState>(() => {
-    const loaded = apiService.loadState();
-    // Ensure supermarket seed items (MAT-007, MAT-008) exist if loading older localStorage
-    if (!loaded.materials.some((m) => m.id === 'MAT-007')) {
-      return apiService.resetSeedState().state;
-    }
-    return loaded;
-  });
+  const [state, setState] = useState<AppState>(() => apiService.loadState());
+  const [liveApi, setLiveApi] = useState(false);
   const [screen, setScreen] = useState<'start' | 'app'>(() => getInitialScreen());
   const [activeSection, setActiveSection] = useState<ProcurementSection>(() => getInitialSection());
   const [toast, setToast] = useState<{ ok: boolean; message: string } | null>(null);
 
+  // Al iniciar, intenta sincronizar con el Backend .NET + SQL Server en puerto 5000
   useEffect(() => {
-    apiService.saveState(state);
-  }, [state]);
+    let cancelled = false;
+    backendBridge
+      .fetchSnapshot('ADMIN_PROVEEDOR')
+      .then((res) => {
+        if (cancelled) return;
+        setLiveApi(true);
+        setState(res.state);
+        setToast({ ok: true, message: `SQL Server conectado: ${res.message}` });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setLiveApi(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!liveApi) {
+      apiService.saveState(state);
+    }
+  }, [state, liveApi]);
 
   const applyResponse = useCallback((res: ApiActionResponse) => {
     setState(res.state);
     setToast({ ok: res.ok, message: res.message });
   }, []);
+
+  const runHybrid = useCallback(
+    async (
+      remoteCall: () => Promise<{ ok: boolean; state: AppState; message: string }>,
+      localFallback: () => ApiActionResponse
+    ) => {
+      if (!liveApi) {
+        applyResponse(localFallback());
+        return;
+      }
+      try {
+        const res = await remoteCall();
+        setState(res.state);
+        setToast({ ok: res.ok, message: res.message });
+      } catch (err: any) {
+        const msg = err?.payload?.message || err?.message || 'Error al ejecutar operación en API .NET';
+        setToast({ ok: false, message: msg });
+      }
+    },
+    [liveApi, applyResponse]
+  );
 
   const sceneKey = screen === 'start' ? 'start' : activeSection;
 
@@ -65,7 +103,6 @@ export default function App() {
         screen === 'start' ? 'h-screen overflow-hidden' : 'min-h-screen'
       }`}
     >
-      {/* Single persistent infinite-loop dark liquid backdrop adapting position & blur per screen */}
       <LiquidChromeBackdrop sceneKey={sceneKey} />
 
       {screen === 'start' ? (
@@ -95,14 +132,32 @@ export default function App() {
             priority: Priority;
             lines: { productId: string; sku: string; quantity: number; unitPrice: number }[];
             notes?: string;
-          }) => applyResponse(apiService.registerOrder(state, payload))}
-          onRunMrp={(orderId) => applyResponse(apiService.runMrpForOrder(state, orderId))}
+          }) =>
+            runHybrid(
+              () => backendBridge.registerOrder(state.activeRole, payload),
+              () => apiService.registerOrder(state, payload)
+            )
+          }
+          onRunMrp={(orderId) =>
+            runHybrid(
+              () => backendBridge.runMrp(state.activeRole, orderId),
+              () => apiService.runMrpForOrder(state, orderId)
+            )
+          }
           onAcceptProposedDate={(orderId) =>
             applyResponse(apiService.acceptProposedDate(state, orderId))
           }
-          onReceiveLot={(payload) => applyResponse(apiService.receiveLot(state, payload))}
+          onReceiveLot={(payload) =>
+            runHybrid(
+              () => backendBridge.receiveLot(state.activeRole, payload),
+              () => apiService.receiveLot(state, payload)
+            )
+          }
           onUpdateSupplier={(id, status: SupplierStatus, reason) =>
-            applyResponse(apiService.updateSupplier(state, id, status, reason))
+            runHybrid(
+              () => backendBridge.updateSupplier(state.activeRole, id, status, reason),
+              () => apiService.updateSupplier(state, id, status, reason)
+            )
           }
           onRecordDelay={(id) => applyResponse(apiService.recordDelay(state, id))}
           onAdvanceRequisition={(reqId, action) =>
