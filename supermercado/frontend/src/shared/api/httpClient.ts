@@ -23,7 +23,7 @@ export class ApiHttpError extends Error {
 }
 
 async function request<T>(endpoint: string, options: HttpRequestOptions = {}): Promise<T> {
-  const { body, timeoutMs = 8000, headers, ...rest } = options;
+  const { body, timeoutMs = 30000, headers, ...rest } = options;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 

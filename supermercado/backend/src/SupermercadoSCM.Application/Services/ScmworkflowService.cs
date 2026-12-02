@@ -36,6 +36,7 @@ public sealed class ScmWorkflowService(
         var lines = await catalogRepo.GetProductionLinesAsync(ct);
         var batches = await inventoryRepo.GetMaterialBatchesAsync(ct);
         var suppliers = await procurementRepo.GetSuppliersWithCertsAsync(ct);
+        var offers = await procurementRepo.GetActiveOffersAsync(ct);
         var orders = await operationsRepo.GetOrdersWithItemsAsync(ct);
         var requisitions = await procurementRepo.GetRequisitionsAsync(ct);
         var prodOrders = await operationsRepo.GetProductionOrdersAsync(ct);
@@ -51,9 +52,9 @@ public sealed class ScmWorkflowService(
         );
 
         var snapshot = new ControlTowerSnapshotDto(
-            kpis, products, materials, batches, suppliers,
-            orders, requisitions, eddSchedule, inspections, capas, shipments
-        );
+    kpis, lines, products, materials, batches, suppliers, offers,
+    orders, requisitions, eddSchedule, inspections, capas, shipments
+);
 
         return new ApiEnvelope<ControlTowerSnapshotDto>(
             true,

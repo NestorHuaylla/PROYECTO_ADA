@@ -72,12 +72,15 @@ public sealed record SearchHitDto(
     string MatchStrategy
 );
 
+
 public sealed record ControlTowerSnapshotDto(
     KpiSummary Kpis,
+    IReadOnlyList<ProductionLine> Lines,
     IReadOnlyList<Product> Products,
     IReadOnlyList<RawMaterial> RawMaterials,
     IReadOnlyList<MaterialBatch> Batches,
     IReadOnlyList<Supplier> Suppliers,
+    IReadOnlyList<SupplierOffer> Offers,
     IReadOnlyList<SupermarketOrder> Orders,
     IReadOnlyList<PurchaseRequisition> Requisitions,
     IReadOnlyList<EddScheduledOrder> EddSchedule,
